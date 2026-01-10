@@ -3,18 +3,28 @@ import json
 import time
 import re
 import config
+import hashlib
 
 def load_state(path):
+    if not path:
+        return {}
     if os.path.exists(path):
         with open(path) as f:
             return json.load(f)
     return {}
 
 def save_state(path, state):
-    with open(path, "w") as f:
+    # ensure directory exists for state file
+    d = os.path.dirname(path)
+    if d and not os.path.exists(d):
+        os.makedirs(d, exist_ok=True)
+
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(state, f)
 
 def load_snapshot(path):
+    if not path:
+        return None
     if os.path.exists(path):
         with open(path) as f:
             return json.load(f)
@@ -46,15 +56,84 @@ def _sanitize_id(folder_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "_", folder_id)
 
 
-def snapshot_path(folder_id: str, role: str) -> str:
-    """Return a path for snapshot file for given folder id and role ('src'|'dst')."""
-    fname = f"{role}_snapshot_{_sanitize_id(folder_id)}.json"
-    return os.path.join(config.SNAPSHOT_DIR, fname)
+def state_path_for_snapshots(src_snapshot_id: str, dst_snapshot_id: str) -> str:
+    """Return a state path unique to the pair of snapshot ids.
+
+    This makes the state invalid when either snapshot changes.
+    """
+    combined = f"{src_snapshot_id}::{dst_snapshot_id}"
+    hid = hashlib.md5(combined.encode("utf-8")).hexdigest()
+    fname = f"state_{hid}.json"
+    return os.path.join(config.STATE_DIR, fname)
 
 
-def load_snapshot_for(folder_id: str, role: str):
-    return load_snapshot(snapshot_path(folder_id, role))
+def load_snapshot_for(folder_id: str):
+    # load the latest snapshot file for this folder
+    return load_snapshot(_latest_snapshot_path(folder_id))
 
 
-def save_snapshot_for(folder_id: str, role: str, tree):
-    return save_snapshot(snapshot_path(folder_id, role), tree)
+def save_snapshot_for(folder_id: str, tree):
+    # build snapshot dict
+    snap = {
+        "generated": time.time(),
+        "files": {
+            p: {
+                "id": f["id"],
+                "md5": f.get("md5Checksum"),
+                "mime": f["mimeType"],
+                "name": f.get("name"),
+            } for p, f in tree.items()
+        }
+    }
+
+    # compute snapshot id as md5 of canonical files JSON (content-based)
+    files_json = json.dumps(snap["files"], sort_keys=True, ensure_ascii=False).encode("utf-8")
+    snap_id = hashlib.md5(files_json).hexdigest()
+    snap["snapshot_id"] = snap_id
+
+    # ensure snapshot dir exists
+    if not os.path.exists(config.SNAPSHOT_DIR):
+        os.makedirs(config.SNAPSHOT_DIR, exist_ok=True)
+
+    # snapshot filename includes sanitized folder id and unix timestamp so we don't need pointer files
+    ts = int(time.time())
+    safe_id = _sanitize_id(folder_id)
+    fname = f"snapshot_{safe_id}_{ts}_{snap_id}.json"
+    path = os.path.join(config.SNAPSHOT_DIR, fname)
+
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(snap, f, ensure_ascii=False)
+
+    return snap
+
+
+def _latest_snapshot_path(folder_id: str) -> str:
+    # Find latest snapshot file by scanning snapshot filenames for this folder id.
+    safe_id = _sanitize_id(folder_id)
+    if not os.path.exists(config.SNAPSHOT_DIR):
+        return None
+
+    best = None
+    best_ts = -1
+    for fn in os.listdir(config.SNAPSHOT_DIR):
+        # expected pattern: snapshot_<safe_id>_<ts>_<snapid>.json
+        if not fn.startswith(f"snapshot_{safe_id}_"):
+            continue
+        parts = fn.split("_")
+        # parts: ["snapshot", <safe_id>, <ts>, <snapid>.json]
+        if len(parts) < 4:
+            continue
+        try:
+            ts_part = parts[2]
+            ts_val = int(ts_part)
+        except Exception:
+            continue
+
+        if ts_val > best_ts:
+            best_ts = ts_val
+            best = fn
+
+    if best:
+        return os.path.join(config.SNAPSHOT_DIR, best)
+    return None
+

@@ -19,10 +19,8 @@ if input("MODE MIRROR EXACT (rsync-style). Lanjut? (yes/no): ").lower() != "yes"
 validate_folder(drive, SRC_ROOT, "SRC")
 validate_folder(drive, DST_ROOT, "DST")
 
-state = load_state(config.STATE_FILE)
-
-src_snap = load_snapshot_for(SRC_ROOT, "src")
-dst_snap = load_snapshot_for(DST_ROOT, "dst")
+src_snap = load_snapshot_for(SRC_ROOT)
+dst_snap = load_snapshot_for(DST_ROOT)
 
 import time
 
@@ -45,11 +43,11 @@ if src_snap:
     else:
         print("🔍 Rescanning SRC...")
         src_map = map_tree(drive, SRC_ROOT, "SRC")
-        save_snapshot_for(SRC_ROOT, "src", src_map)
+        src_snap = save_snapshot_for(SRC_ROOT, src_map)
 else:
     print("🔍 No SRC snapshot found — scanning")
     src_map = map_tree(drive, SRC_ROOT, "SRC")
-    save_snapshot_for(SRC_ROOT, "src", src_map)
+    src_snap = save_snapshot_for(SRC_ROOT, src_map)
 
 # DST: same logic
 if dst_snap:
@@ -69,11 +67,15 @@ if dst_snap:
     else:
         print("🔍 Rescanning DST...")
         dst_map = map_tree(drive, DST_ROOT, "DST")
-        save_snapshot_for(DST_ROOT, "dst", dst_map)
+        dst_snap = save_snapshot_for(DST_ROOT, dst_map)
 else:
     print("🔍 No DST snapshot found — scanning")
     dst_map = map_tree(drive, DST_ROOT, "DST")
-    save_snapshot_for(DST_ROOT, "dst", dst_map)
+    dst_snap = save_snapshot_for(DST_ROOT, dst_map)
+
+# now decide state path tied to the specific snapshots
+state_path = state_path_for_snapshots(src_snap["snapshot_id"], dst_snap["snapshot_id"])
+state = load_state(state_path)
 
 copy_list, delete_list = diff(src_map, dst_map)
 
@@ -92,7 +94,7 @@ execute_copy(
     drive,
     copy_list,
     state,
-    lambda s: save_state(config.STATE_FILE, s),
+    lambda s: save_state(state_path, s),
     folder_mgr
 )
 
@@ -109,7 +111,7 @@ if ans == "yes":
         drive,
         copy_list,
         state,
-        lambda s: save_state(config.STATE_FILE, s),
+        lambda s: save_state(state_path, s),
         folder_mgr
     )
 

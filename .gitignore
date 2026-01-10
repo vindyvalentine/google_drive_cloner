@@ -12,6 +12,9 @@ wheels/
 # Snapshots
 snapshots/
 
+# State
+states/
+
 # Google OAuth
 credentials.json
 token.json

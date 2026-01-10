@@ -1,4 +1,2 @@
 1. Prepare SRC dan DST Folder ID
-2. Delete Snapshot File if exists
-3. Add credential.json
-4. 
+2. Add credential.json to ROOT
