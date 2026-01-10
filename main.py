@@ -1,5 +1,6 @@
 from auth import get_drive
 import config
+import os
 from validate import validate_folder
 from scanner import map_tree
 from diff import diff
@@ -9,6 +10,12 @@ from executor import execute_copy, execute_delete
 
 drive = get_drive()
 print("✅ Drive API ready")
+
+# Ensure snapshot and state directories exist so the program won't error
+# if they are missing (created lazily elsewhere in code as well).
+for d in (config.SNAPSHOT_DIR, config.STATE_DIR):
+    if d and not os.path.exists(d):
+        os.makedirs(d, exist_ok=True)
 
 SRC_ROOT = input("SRC Folder ID: ").strip()
 DST_ROOT = input("DST Folder ID: ").strip()
