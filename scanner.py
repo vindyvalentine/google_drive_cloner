@@ -31,17 +31,22 @@ def map_tree(drive, root_id, label, selective_roots=None):
         stack = selective_roots.copy()
         label += " (selective)"
     else:
-        stack = [(root_id, "")]
+        stack = [(root_id, "", "")]
     scanned = 0
     pbar = tqdm(desc=f"{label} scanning", unit=" files")
     initial_tree_len = 0
 
     while stack:
-        fid, path = stack.pop()
+        stack_data = stack.pop()
+        if len(stack_data) == 2:
+            fid, path = stack_data
+            parent = ""
+        else:
+            fid, path, parent = stack_data
         files = list_files(drive, fid)
         scanned += 1
 
-        folder_key = (path, fid)
+        folder_key = (path, fid, f"{parent}/{fid}")
         folder_children.setdefault(folder_key, [])
 
         for f in files:
@@ -51,7 +56,7 @@ def map_tree(drive, root_id, label, selective_roots=None):
                 key = (full, f["id"], path_id)
                 tree[key] = f
                 folder_children[folder_key].append(key)
-                stack.append((f["id"], full))
+                stack.append((f["id"], full, fid))
             else:
                 key = (full, f.get("md5Checksum"), path_id)
                 tree[key] = f
