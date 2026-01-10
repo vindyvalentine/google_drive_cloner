@@ -10,7 +10,7 @@ from state import *
 from folder import FolderManager
 from executor import execute_copy, execute_delete
 from simulate_dryrun import simulate_copy, simulate_delete, recalc_folder_hashes
-
+from copy import deepcopy
 # Setup logging
 logging.basicConfig(level=logging.WARNING, format='%(message)s')
 logger = logging.getLogger(__name__)
@@ -71,6 +71,8 @@ else:
     src_map = map_tree(drive, SRC_ROOT, "SRC")
     src_snap = save_snapshot_for(SRC_ROOT, src_map)
 
+original_src_map = deepcopy(src_map)
+
 if dst_snap:
     gen = dst_snap.get("generated")
     age = int(time.time() - gen) if gen else None
@@ -88,12 +90,11 @@ else:
     dst_map = map_tree(drive, DST_ROOT, "DST")
     dst_snap = save_snapshot_for(DST_ROOT, dst_map)
 
+original_dst_map = deepcopy(dst_map)
+
 state_path = state_path_for_snapshots(src_snap["snapshot_id"], dst_snap["snapshot_id"])
 state = load_state(state_path)
 
-
-# Compute copy and delete tasks
-copy_list, delete_list = diff(src_map, dst_map)
 
 # Compute copy and delete tasks
 copy_list, delete_list = diff(src_map, dst_map)
@@ -137,6 +138,33 @@ folder_mgr = FolderManager(drive, DST_ROOT)
 copy_tasks = [t for t in state["tasks"] if t["type"] == "copy"]
 delete_tasks = [t for t in state["tasks"] if t["type"] == "delete"]
 
+src_affected_roots = []
+dst_affected_roots = []
+
+# Collect affected paths for selective rescan
+affected_paths = set()
+for f, path in copy_list + delete_list:
+    if f["mimeType"] != config.FOLDER_MIME:
+        path = os.path.dirname(path)
+    affected_paths.add(path)
+    current = path
+    while current:
+        current = os.path.dirname(current)
+        if current == "/":
+            break
+        if current:
+            affected_paths.add(current)
+
+for path in affected_paths:
+    for key, f in src_map.items():
+        if f.get("path") == path and f.get("mimeType") == config.FOLDER_MIME:
+            src_affected_roots.append((f["id"], path))
+            break
+    for key, f in dst_map.items():
+        if f.get("path") == path and f.get("mimeType") == config.FOLDER_MIME:
+            dst_affected_roots.append((f["id"], path))
+            break
+
 # Loop dry run until simulation matches
 dry_iteration = 0
 while True:
@@ -153,13 +181,40 @@ while True:
     # --- VALIDATE SIMULATED DST == SRC ---
     # Validate simulated DST == SRC by re-running diff
     copy_list2, delete_list2 = diff(src_map, dst_map)
+
+    # Collect affected paths for selective rescan
+    affected_paths = set()
+    for f, path in copy_list2 + delete_list2:
+        if f["mimeType"] != config.FOLDER_MIME:
+            path = os.path.dirname(path)
+        affected_paths.add(path)
+        current = path
+        while current:
+            current = os.path.dirname(current)
+            if current == "/":
+                break
+            if current:
+                affected_paths.add(current)
+    
+    for path in affected_paths:
+        for key, f in src_map.items():
+            if f.get("path") == path and f.get("mimeType") == config.FOLDER_MIME:
+                src_affected_roots.append((f["id"], path))
+                break
+        for key, f in dst_map.items():
+            if f.get("path") == path and f.get("mimeType") == config.FOLDER_MIME:
+                dst_affected_roots.append((f["id"], path))
+                break
+    
     if not copy_list2 and not delete_list2:
         print("✅ DRY-RUN SIMULATION: DST matches SRC after simulated copy/delete.")
         break
     else:
         print("❌ DRY-RUN SIMULATION: DST does NOT match SRC. Rescanning DST...")
-        # Rescan DST
-        dst = map_tree(drive, DST_ROOT, "DST")
+        # Rescan DST selectively if possible
+        src = map_tree(drive, SRC_ROOT, "SRC", selective_roots=src_affected_roots if src_affected_roots else None)
+        src_map = src
+        dst = map_tree(drive, DST_ROOT, "DST", selective_roots=dst_affected_roots if dst_affected_roots else None)
         dst_map = dst
         # Re-diff
         copy_list, delete_list = diff(src_map, dst_map)
@@ -248,10 +303,10 @@ if ans == "yes":
 
         # Rescan after execution to check for remaining tasks
         print("🔄 Rescanning after execution...")
-        src = map_tree(drive, SRC_ROOT, "SRC")
-        dst = map_tree(drive, DST_ROOT, "DST")
 
+        src = map_tree(drive, SRC_ROOT, "SRC", selective_roots=src_affected_roots if src_affected_roots else None)
         src_map = src
+        dst = map_tree(drive, DST_ROOT, "DST", selective_roots=dst_affected_roots if dst_affected_roots else None)
         dst_map = dst
 
         # Re-diff
@@ -262,8 +317,6 @@ if ans == "yes":
             break
 
         # Prepare new tasks
-        copy_tasks = [task for task in state["tasks"] if task["type"] == "copy"]
-        delete_tasks = [task for task in state["tasks"] if task["type"] == "delete"]
         state["tasks"] = [
             {
                 "type": "copy",
@@ -285,5 +338,7 @@ if ans == "yes":
             } for f, path in delete_list
         ]
         save_state(state_path, state)
+        copy_tasks = [task for task in state["tasks"] if task["type"] == "copy"]
+        delete_tasks = [task for task in state["tasks"] if task["type"] == "delete"]
 else:
     print("❌ Real execution cancelled. Only dry-run was performed.")

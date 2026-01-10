@@ -23,11 +23,15 @@ def list_files(drive, folder_id):
 
     return files
 
-def map_tree(drive, root_id, label):
+def map_tree(drive, root_id, label, selective_roots=None):
     import hashlib
     tree = {}
     folder_children = {}  # key: (path, id), value: list of child keys
-    stack = [(root_id, "")]
+    if selective_roots:
+        stack = selective_roots.copy()
+        label += " (selective)"
+    else:
+        stack = [(root_id, "")]
     scanned = 0
     pbar = tqdm(desc=f"{label} scanning", unit=" files")
     initial_tree_len = 0

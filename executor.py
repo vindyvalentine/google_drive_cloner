@@ -18,7 +18,7 @@ def execute_copy(drive, copy_list, state, save_state, folder_mgr, dst_map):
                 pbar.update(1)
                 continue
             # Checksum/folder hash validation: skip if destination already matches
-            dst = dst_map.get((task['path'], task.get('checksum')))
+            dst = dst_map.get((task['path'], task.get('checksum'), task.get('path_id')))
             if dst:
                 task["executed"] = True
                 save_state(state)
@@ -70,7 +70,7 @@ def execute_delete(drive, delete_list, state=None, save_state_cb=None, dst_map=N
                 continue
             if config.DRY_RUN:
                 # In dry run, check if still needs delete
-                dst = dst_map.get((task['path'], task.get('checksum')))
+                dst = dst_map.get((task['path'], task.get('checksum'), task.get('path_id')))
                 if not dst:
                     task["executed"] = True
                     save_state_cb(state)

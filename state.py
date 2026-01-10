@@ -71,7 +71,7 @@ def save_snapshot_for(folder_id: str, tree):
             {
                 "path": p[0],
                 "path_id": p[2],
-                "checksum": p[1],
+                "checksum": f.get("md5Folder") or f.get("md5Checksum") or p[1],
                 "id": f["id"],
                 "md5Checksum": f.get("md5Checksum"),
                 "mimeType": f["mimeType"],
