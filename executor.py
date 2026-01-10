@@ -1,6 +1,6 @@
 from tqdm import tqdm
 from retry import retry
-from config import DRY_RUN
+import config
 
 def execute_copy(drive, copy_list, state, save_state, folder_mgr):
     for src, path in tqdm(copy_list, desc="COPY"):
@@ -10,7 +10,7 @@ def execute_copy(drive, copy_list, state, save_state, folder_mgr):
 
         parent = folder_mgr.ensure(path)
 
-        if DRY_RUN:
+        if config.DRY_RUN:
             print(f"[DRY] COPY {path}")
             continue
 
@@ -25,7 +25,7 @@ def execute_copy(drive, copy_list, state, save_state, folder_mgr):
 
 def execute_delete(drive, delete_list):
     for f in tqdm(delete_list, desc="DELETE"):
-        if DRY_RUN:
+        if config.DRY_RUN:
             print(f"[DRY] DELETE {f['name']}")
             continue
 
