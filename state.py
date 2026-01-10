@@ -26,27 +26,23 @@ def load_snapshot(path):
         return None
     if os.path.exists(path):
         with open(path) as f:
-            return json.load(f)
+            snap = json.load(f)
+            files = snap["files"]
+            tree = {}
+            for item in files:
+                key = (item["path"], item["checksum"], item["path_id"])
+                tree[key] = {
+                    "id": item["id"],
+                    "path": item.get("path"),
+                    "path_id": item.get("path_id"),
+                    "md5Checksum": item.get("md5Checksum"),
+                    "mimeType": item["mimeType"],
+                    "name": item.get("name"),
+                    "md5Folder": item.get("md5Folder"),
+                }
+            snap["files"] = tree
+            return snap
     return None
-
-def save_snapshot(path, tree):
-    snap = {
-        "generated": time.time(),
-        "files": {
-            p: {
-                "id": f["id"],
-                "md5": f.get("md5Checksum"),
-                "mime": f["mimeType"],
-                "name": f["name"],
-            } for p, f in tree.items()
-        }
-    }
-    d = os.path.dirname(path)
-    if d and not os.path.exists(d):
-        os.makedirs(d, exist_ok=True)
-
-    with open(path, "w") as f:
-        json.dump(snap, f)
 
 
 def _sanitize_id(folder_id: str) -> str:
@@ -71,14 +67,18 @@ def load_snapshot_for(folder_id: str):
 def save_snapshot_for(folder_id: str, tree):
     snap = {
         "generated": time.time(),
-        "files": {
-            p: {
+        "files": [
+            {
+                "path": p[0],
+                "path_id": p[2],
+                "checksum": p[1],
                 "id": f["id"],
-                "md5": f.get("md5Checksum"),
-                "mime": f["mimeType"],
+                "md5Checksum": f.get("md5Checksum"),
+                "mimeType": f["mimeType"],
                 "name": f.get("name"),
+                "md5Folder": f.get("md5Folder"),
             } for p, f in tree.items()
-        }
+        ]
     }
 
     files_json = json.dumps(snap["files"], sort_keys=True, ensure_ascii=False).encode("utf-8")

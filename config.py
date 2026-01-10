@@ -33,28 +33,24 @@ def _load_overrides():
 		return {}
 
 
+
+# Set defaults first
+DRY_RUN = False
+MAX_DELETE = 500
+RETRY_MAX = 6
+STATE_FILE = "sync_state.json"
+SNAPSHOT_DIR = "snapshots"
+STATE_DIR = "states"
+FOLDER_MIME = "application/vnd.google-apps.folder"
+_CONFIG_JSON = "configurations.json"
+
 # Apply overrides from JSON if available
 _OVERRIDES = _load_overrides()
-
 DRY_RUN = bool(_OVERRIDES.get("DRY_RUN", DRY_RUN))
 MAX_DELETE = int(_OVERRIDES.get("MAX_DELETE", MAX_DELETE))
 RETRY_MAX = int(_OVERRIDES.get("RETRY_MAX", RETRY_MAX))
 SNAPSHOT_DIR = str(_OVERRIDES.get("SNAPSHOT_DIR", SNAPSHOT_DIR))
 STATE_DIR = str(_OVERRIDES.get("STATE_DIR", STATE_DIR))
-DRY_RUN = False
-MAX_DELETE = 500
-RETRY_MAX = 6
-
-STATE_FILE = "sync_state.json"
-SNAPSHOT_DIR = "snapshots"
-STATE_DIR = "states"
-
-FOLDER_MIME = "application/vnd.google-apps.folder"
-
-_CONFIG_JSON = "configurations.json"
-
-
-# Optional default folder ids
 SRC_ROOT = _OVERRIDES.get("SRC_ROOT")
 DST_ROOT = _OVERRIDES.get("DST_ROOT")
 

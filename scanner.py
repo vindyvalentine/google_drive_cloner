@@ -1,5 +1,6 @@
 from retry import retry
 from config import FOLDER_MIME
+from tqdm import tqdm
 
 def list_files(drive, folder_id):
     files = []
@@ -23,25 +24,65 @@ def list_files(drive, folder_id):
     return files
 
 def map_tree(drive, root_id, label):
+    import hashlib
     tree = {}
+    folder_children = {}  # key: (path, id), value: list of child keys
     stack = [(root_id, "")]
     scanned = 0
+    pbar = tqdm(desc=f"{label} scanning", unit=" files")
+    initial_tree_len = 0
 
     while stack:
         fid, path = stack.pop()
         files = list_files(drive, fid)
         scanned += 1
 
-        if scanned % 10 == 0:
-            print(f"  📁 {label} scanned folders: {scanned}, files: {len(tree)}")
+        folder_key = (path, fid)
+        folder_children.setdefault(folder_key, [])
 
         for f in files:
             full = f"{path}/{f['name']}"
-            tree[full] = f
+            path_id = f"{fid}/{f['id']}"
             if f["mimeType"] == FOLDER_MIME:
+                key = (full, f["id"], path_id)
+                tree[key] = f
+                folder_children[folder_key].append(key)
                 stack.append((f["id"], full))
+            else:
+                key = (full, f.get("md5Checksum"), path_id)
+                tree[key] = f
+                folder_children[folder_key].append(key)
+
+        pbar.update(len(tree) - initial_tree_len)
+        initial_tree_len = len(tree)
+        pbar.set_postfix(folders=scanned)
+
+    # Compute md5Folder for each folder (bottom-up)
+    folder_hashes = {}
+    # Sort folders by path length descending (deepest first)
+    for folder_key, children in sorted(folder_children.items(), key=lambda x: -len(x[0][0])):
+        child_hashes = []
+        for child_key in sorted(children):
+            child = tree.get(child_key)
+            if child and child.get("mimeType") == FOLDER_MIME:
+                # Folder: use its md5Folder
+                h = folder_hashes.get(child_key, "")
+            else:
+                # File: use its md5Checksum
+                h = child.get("md5Checksum") if child else ""
+            child_hashes.append(f"{child_key[0]}|{h}")
+        md5 = hashlib.md5(";".join(child_hashes).encode("utf-8")).hexdigest() if child_hashes else None
+        folder_hashes[folder_key] = md5
+        # Set md5Folder in the folder's dict
+        if folder_key in tree:
+            tree[folder_key]["md5Folder"] = md5
+
+    pbar.close()
 
     if not tree:
-        exit(f"❌ {label} kosong / tidak bisa diakses")
+        print(f"⚠️  WARNING: {label} is empty or inaccessible.")
+        confirm = input(f"Continue with empty {label}? (yes/no): ").strip().lower()
+        if confirm != "yes":
+            exit(f"❌ Aborted: {label} is empty or inaccessible.")
 
     return tree
