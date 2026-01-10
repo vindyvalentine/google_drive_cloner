@@ -21,37 +21,59 @@ validate_folder(drive, DST_ROOT, "DST")
 
 state = load_state(config.STATE_FILE)
 
-src_snap = load_snapshot(config.SRC_SNAPSHOT)
-dst_snap = load_snapshot(config.DST_SNAPSHOT)
+src_snap = load_snapshot_for(SRC_ROOT, "src")
+dst_snap = load_snapshot_for(DST_ROOT, "dst")
 
+import time
+
+# SRC: if a cached snapshot exists, ask user whether to use it
 if src_snap:
-    print("⚡ Using cached SRC snapshot")
-    src_map = {
-        p: {
-            "id": v["id"],
-            "md5Checksum": v["md5"],
-            "mimeType": v["mime"],
-            "name": v["name"],
-        } for p, v in src_snap["files"].items()
-    }
+    gen = src_snap.get("generated")
+    age = int(time.time() - gen) if gen else None
+    age_msg = f" (age: {age}s)" if age is not None else ""
+    use = input(f"Cached SRC snapshot found{age_msg}. Gunakan snapshot ini? (yes/no): ").strip().lower()
+    if use == "yes":
+        print("⚡ Menggunakan cached SRC snapshot")
+        src_map = {
+            p: {
+                "id": v["id"],
+                "md5Checksum": v["md5"],
+                "mimeType": v["mime"],
+                "name": v.get("name"),
+            } for p, v in src_snap["files"].items()
+        }
+    else:
+        print("🔍 Rescanning SRC...")
+        src_map = map_tree(drive, SRC_ROOT, "SRC")
+        save_snapshot_for(SRC_ROOT, "src", src_map)
 else:
-    print("🔍 Scanning SRC...")
+    print("🔍 No SRC snapshot found — scanning")
     src_map = map_tree(drive, SRC_ROOT, "SRC")
-    save_snapshot(config.SRC_SNAPSHOT, src_map)
+    save_snapshot_for(SRC_ROOT, "src", src_map)
 
+# DST: same logic
 if dst_snap:
-    print("⚡ Using cached DST snapshot")
-    dst_map = {
-        p: {
-            "id": v["id"],
-            "md5Checksum": v["md5"],
-            "mimeType": v["mime"]
-        } for p, v in dst_snap["files"].items()
-    }
+    gen = dst_snap.get("generated")
+    age = int(time.time() - gen) if gen else None
+    age_msg = f" (age: {age}s)" if age is not None else ""
+    use = input(f"Cached DST snapshot found{age_msg}. Gunakan snapshot ini? (yes/no): ").strip().lower()
+    if use == "yes":
+        print("⚡ Menggunakan cached DST snapshot")
+        dst_map = {
+            p: {
+                "id": v["id"],
+                "md5Checksum": v["md5"],
+                "mimeType": v["mime"]
+            } for p, v in dst_snap["files"].items()
+        }
+    else:
+        print("🔍 Rescanning DST...")
+        dst_map = map_tree(drive, DST_ROOT, "DST")
+        save_snapshot_for(DST_ROOT, "dst", dst_map)
 else:
-    print("🔍 Scanning DST...")
+    print("🔍 No DST snapshot found — scanning")
     dst_map = map_tree(drive, DST_ROOT, "DST")
-    save_snapshot(config.DST_SNAPSHOT, dst_map)
+    save_snapshot_for(DST_ROOT, "dst", dst_map)
 
 copy_list, delete_list = diff(src_map, dst_map)
 

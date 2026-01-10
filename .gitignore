@@ -9,6 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
+# Snapshots
+snapshots/
+
 # Google OAuth
 credentials.json
 token.json
