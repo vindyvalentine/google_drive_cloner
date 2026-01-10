@@ -11,6 +11,6 @@ def diff(src, dst):
 
     for path, f in dst.items():
         if path not in src:
-            to_delete.append(f)
+            to_delete.append((f, path))
 
     return to_copy, to_delete

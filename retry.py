@@ -13,4 +13,4 @@ def retry(fn):
                 time.sleep((2 ** i) + random.random())
             else:
                 raise
-    raise RuntimeError("Retry failed")
+    raise RuntimeError("Maximum retry attempts exceeded.")
