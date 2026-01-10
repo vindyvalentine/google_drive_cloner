@@ -17,8 +17,15 @@ for d in (config.SNAPSHOT_DIR, config.STATE_DIR):
     if d and not os.path.exists(d):
         os.makedirs(d, exist_ok=True)
 
-SRC_ROOT = input("SRC Folder ID: ").strip()
-DST_ROOT = input("DST Folder ID: ").strip()
+def _prompt_with_default(prompt, default=None):
+    if default:
+        val = input(f"{prompt} [{default}]: ").strip()
+        return val if val else default
+    return input(f"{prompt}: ").strip()
+
+
+SRC_ROOT = _prompt_with_default("SRC Folder ID", getattr(config, "SRC_ROOT", None))
+DST_ROOT = _prompt_with_default("DST Folder ID", getattr(config, "DST_ROOT", None))
 
 if input("MODE MIRROR EXACT (rsync-style). Lanjut? (yes/no): ").lower() != "yes":
     exit("❌ Dibatalkan")

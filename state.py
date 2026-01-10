@@ -112,19 +112,26 @@ def _latest_snapshot_path(folder_id: str) -> str:
     safe_id = _sanitize_id(folder_id)
     if not os.path.exists(config.SNAPSHOT_DIR):
         return None
-
     best = None
     best_ts = -1
     for fn in os.listdir(config.SNAPSHOT_DIR):
-        # expected pattern: snapshot_<safe_id>_<ts>_<snapid>.json
-        if not fn.startswith(f"snapshot_{safe_id}_"):
+        # expected filename starts with: snapshot_
+        if not fn.startswith("snapshot_"):
             continue
-        parts = fn.split("_")
-        # parts: ["snapshot", <safe_id>, <ts>, <snapid>.json]
-        if len(parts) < 4:
-            continue
+
+        # remove prefix and rsplit to allow underscores inside the sanitized folder id
+        rest = fn[len("snapshot_"):]
         try:
-            ts_part = parts[2]
+            # rest -> <safe_id>_<ts>_<snapid>.json
+            safe_part, ts_part, snapid_part = rest.rsplit("_", 2)
+        except ValueError:
+            # filename doesn't match expected pattern
+            continue
+
+        if safe_part != safe_id:
+            continue
+
+        try:
             ts_val = int(ts_part)
         except Exception:
             continue

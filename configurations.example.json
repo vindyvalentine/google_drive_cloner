@@ -1,0 +1,9 @@
+{
+  "DRY_RUN": true,
+  "SRC_ROOT": "<your-src-folder-id>",
+  "DST_ROOT": "<your-dst-folder-id>",
+  "MAX_DELETE": 500,
+  "RETRY_MAX": 6,
+  "SNAPSHOT_DIR": "snapshots",
+  "STATE_DIR": "states"
+}
