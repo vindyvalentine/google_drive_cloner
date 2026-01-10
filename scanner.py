@@ -1,3 +1,4 @@
+from typing import Iterable
 from retry import retry
 from config import FOLDER_MIME
 from tqdm import tqdm
@@ -27,9 +28,12 @@ def map_tree(drive, root_id, label, selective_roots=None):
     import hashlib
     tree = {}
     folder_children = {}  # key: (path, id), value: list of child keys
-    if selective_roots:
-        stack = selective_roots.copy()
-        label += " (selective)"
+    if isinstance(selective_roots, Iterable):
+        if len(selective_roots) > 0:
+            stack = selective_roots.copy()
+            label += " (selective)"
+        else:
+            return {}
     else:
         stack = [(root_id, "", "")]
     scanned = 0
@@ -61,6 +65,10 @@ def map_tree(drive, root_id, label, selective_roots=None):
                 key = (full, f.get("md5Checksum"), path_id)
                 tree[key] = f
                 folder_children[folder_key].append(key)
+            f["path"] = key[0]
+            f["path_id"] = key[2]
+            f["checksum"] = f.get("md5Folder") or f.get("md5Checksum") or key[1]
+            f["md5Checksum"] = f.get("md5Checksum")
 
         pbar.update(len(tree) - initial_tree_len)
         initial_tree_len = len(tree)
@@ -88,7 +96,7 @@ def map_tree(drive, root_id, label, selective_roots=None):
 
     pbar.close()
 
-    if not tree:
+    if not tree and selective_roots is None:
         print(f"⚠️  WARNING: {label} is empty or inaccessible.")
         confirm = input(f"Continue with empty {label}? (yes/no): ").strip().lower()
         if confirm != "yes":

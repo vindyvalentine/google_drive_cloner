@@ -6,15 +6,18 @@ def simulate_copy(dst_map, copy_tasks):
     Simulate copy: add/update dst_map with copy_tasks (tuple key, dict value).
     """
     for task in copy_tasks:
-        key = (task["path"], task.get("checksum"))
+        key = (task["path"], task.get("checksum"), "random")
         # Simulate file/folder copy (for dry-run, just update map)
         dst_map[key] = {
             "id": task["id"],
+            "path": task["path"],
+            "path_id": task["path_id"],
+            "name": task.get("name"),
             "md5Checksum": task.get("checksum") if task["mimeType"] != FOLDER_MIME else None,
             "mimeType": task["mimeType"],
-            "name": task.get("name"),
             # md5Folder will be recalculated later
         }
+        recalc_folder_hashes(dst_map)
 
 def simulate_delete(dst_map, delete_tasks):
     """
@@ -22,9 +25,10 @@ def simulate_delete(dst_map, delete_tasks):
     """
     for task in delete_tasks:
         path = task["path"]
+        path_id = task["path_id"]
         checksum = task.get("checksum")
         mime = task.get("mimeType")
-        matching_keys = [k for k in dst_map if k[0] == path]
+        matching_keys = [k for k in dst_map if k[2] == path_id]
         for k in matching_keys:
             f = dst_map[k]
             if mime == FOLDER_MIME:
@@ -34,12 +38,8 @@ def simulate_delete(dst_map, delete_tasks):
             if current_checksum == checksum:
                 # Checksum matches, still needs delete
                 del dst_map[k]
-                # If deleting a folder, remove all subitems
-                if mime == "application/vnd.google-apps.folder":
-                    prefix = path + "/"
-                    to_del = [k2 for k2 in dst_map if k2[0].startswith(prefix)]
-                    for k2 in to_del:
-                        del dst_map[k2]
+        recalc_folder_hashes(dst_map)
+
 
 def recalc_folder_hashes(dst_map):
     """
@@ -51,9 +51,10 @@ def recalc_folder_hashes(dst_map):
         if f["mimeType"] == FOLDER_MIME:
             folder_children.setdefault(key, [])
     for key, f in dst_map.items():
-        parent_path = "/".join(key[0].split("/")[:-1])
+        parent_id = f["path_id"].split("/")[0]
         for folder_key in folder_children:
-            if folder_key[0] == parent_path:
+            folder_id = folder_key[2].split("/")[1]
+            if folder_id == parent_id:
                 folder_children[folder_key].append(key)
     # Bottom-up: sort by path length descending
     folder_hashes = {}

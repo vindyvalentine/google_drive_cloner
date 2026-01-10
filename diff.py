@@ -1,4 +1,5 @@
 from config import FOLDER_MIME
+from collections import Counter
 
 def key_for(f, key):
     path = key[0]
@@ -10,22 +11,27 @@ def key_for(f, key):
 def diff(src, dst):
     to_copy, to_delete = [], []
 
+    # Build counters of keys
+    src_counts = Counter(key_for(f, p) for p, f in src.items())
+    dst_counts = Counter(key_for(f, p) for p, f in dst.items())
 
-    # Build lists of keys
-    src_keys = [key_for(f, p) for p, f in src.items()]
-    dst_keys = [key_for(f, p) for p, f in dst.items()]
-
-    # Copy: if key not in dst, need to copy
+    # Copy: if dst has fewer than src, need to copy the difference
+    copy_added = {}
     for p, f in src.items():
         key = key_for(f, p)
-        if key not in dst_keys:
+        diff_count = src_counts[key] - dst_counts[key]
+        if diff_count > 0 and copy_added.get(key, 0) < diff_count:
+            copy_added[key] = copy_added.get(key, 0) + 1
             if f["mimeType"] != FOLDER_MIME:  # Only copy files, folders are created by ensure
                 to_copy.append((f, p[0]))
 
-    # Delete: if key in dst but not in src, need to delete
+    # Delete: if src has fewer than dst, need to delete the difference
+    deleted = {}
     for p, f in dst.items():
         key = key_for(f, p)
-        if key not in src_keys:
+        diff_count = dst_counts[key] - src_counts[key]
+        if diff_count > 0 and deleted.get(key, 0) < diff_count:
+            deleted[key] = deleted.get(key, 0) + 1
             # Skip deleting folders with contents to preserve structure
             if f["mimeType"] == FOLDER_MIME and f.get("md5Folder") is not None:
                 continue
