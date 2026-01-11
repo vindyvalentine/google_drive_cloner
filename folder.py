@@ -8,8 +8,6 @@ class FolderManager:
         self.cache = {}
 
     def ensure(self, path, parent_id, is_folder=False):
-        print(f"Ensuring path: {path}")
-
         # Determine if the path is a folder path or a file path
         norm_path = path.strip("/")
         if is_folder:
@@ -29,7 +27,6 @@ class FolderManager:
                 parent = self.cache[key]
                 continue
 
-            print(f"Checking folder {p} in parent {parent}")
             r = retry(lambda: self.drive.files().list(
                 q=f"name='{p}' and mimeType='{config.FOLDER_MIME}' and '{parent}' in parents",
                 fields="files(id)",
@@ -44,7 +41,6 @@ class FolderManager:
                 if fid in self.cache.values():
                     # It is another folder with the same name
                     create_new = True
-                print(f"Found existing folder {fid}")
             else:
                 create_new = True
 

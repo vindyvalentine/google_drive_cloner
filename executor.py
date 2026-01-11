@@ -34,7 +34,6 @@ def execute_copy(drive, copy_list, state, save_state, folder_mgr, dst_map):
             folder_mgr.ensure(task["path"], parent_id=parent_id, is_folder=True)
         else:
             parent = folder_mgr.ensure(task["path"], parent_id=parent_id, is_folder=False)
-            print(f"Copying {task['id']} to parent {parent}")
             retry(lambda: drive.files().copy(
                 fileId=task["id"],
                 body={"name": task.get("name", "<unknown>"), "parents": [parent]},
@@ -43,6 +42,7 @@ def execute_copy(drive, copy_list, state, save_state, folder_mgr, dst_map):
         task["executed"] = True
         save_state(state)
         completed += 1
+        print(f"[COPIED] {task['path']}", file=sys.stderr)
 
 def execute_delete(drive, delete_list, state=None, save_state_cb=None, dst_map=None):
     total = len(delete_list)
@@ -57,9 +57,8 @@ def execute_delete(drive, delete_list, state=None, save_state_cb=None, dst_map=N
                 pass
             completed += 1
             continue
-        name = task.get("path")
         if config.DRY_RUN:
-            msg = f"[DRY] DELETE {name}"
+            msg = f"[DRY] DELETE {task['path']}"
             dry_actions.append(msg)
             print(msg, file=sys.stderr)
             try:
@@ -67,7 +66,7 @@ def execute_delete(drive, delete_list, state=None, save_state_cb=None, dst_map=N
             except Exception:
                 pass
             completed += 1
-            print(f"DELETE {name} ({completed}/{total})", file=sys.stderr)
+            print(f"DELETE {task['path']} ({completed}/{total})", file=sys.stderr)
             continue
         try:
             retry(lambda: drive.files().delete(
@@ -83,9 +82,5 @@ def execute_delete(drive, delete_list, state=None, save_state_cb=None, dst_map=N
         task["executed"] = True
         if save_state_cb:
             save_state_cb(state)
-        print(f"[DELETED] {name}", file=sys.stderr)
-        try:
-            sys.stderr.flush()
-        except Exception:
-            pass
         completed += 1
+        print(f"[DELETED] {task['path']}", file=sys.stderr)

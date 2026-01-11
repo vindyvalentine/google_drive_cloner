@@ -30,7 +30,7 @@ def map_tree(drive, root_id, label, selective_roots=None):
     folder_children = {}  # key: (path, id), value: list of child keys
     if isinstance(selective_roots, Iterable):
         if len(selective_roots) > 0:
-            stack = selective_roots.copy()
+            stack = list(selective_roots)
             label += " (selective)"
         else:
             return {}
