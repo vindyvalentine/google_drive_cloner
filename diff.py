@@ -24,6 +24,9 @@ def diff(src, dst):
             copy_added[key] = copy_added.get(key, 0) + 1
             if f["mimeType"] != FOLDER_MIME:  # Only copy files, folders are created by ensure
                 to_copy.append((f, p[0]))
+            elif f["mimeType"] == FOLDER_MIME and f.get("md5Folder") is None:
+                # For folders with no md5Folder, we may need to create empty folders
+                to_copy.append((f, p[0]))
 
     # Delete: if src has fewer than dst, need to delete the difference
     deleted = {}

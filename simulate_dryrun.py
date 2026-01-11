@@ -26,7 +26,6 @@ def simulate_delete(dst_map, delete_tasks):
     Simulate delete: for each task, find items with matching path, delete if checksum still matches.
     """
     for task in delete_tasks:
-        path = task["path"]
         path_id = task["path_id"]
         checksum = task.get("checksum")
         mime = task.get("mimeType")

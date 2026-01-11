@@ -89,22 +89,22 @@ state = run_dryrun(src_map, dst_map, state, state_path)
 # Print summary
 copy_tasks = [task for task in state["tasks"] if task["type"] == "copy"]
 delete_tasks = [task for task in state["tasks"] if task["type"] == "delete"]
-print(f"📄 Final COPY: {len(copy_tasks)}")
-print(f"🗑 Final DELETE: {len(delete_tasks)}")
-if copy_tasks:
-    print("Final COPY tasks:")
-    for task in copy_tasks:
+print("Final Tasks:")
+for task in state["tasks"]:
+    if task["type"] == "copy":
         if task["executed"]:
             print(f"[COPIED] {task['path']}")
         else:
             print(f"[COPY] {task['path']}")
-if delete_tasks:
-    print("Final DELETE tasks:")
-    for task in delete_tasks:
+    elif task["type"] == "delete":
         if task["executed"]:
             print(f"[DELETED] {task['path']}")
         else:
             print(f"[DELETE] {task['path']}")
+
+print("\nSummary:")
+print(f"📄 Final COPY: {len(copy_tasks)}")
+print(f"🗑 Final DELETE: {len(delete_tasks)}")
 
 not_executed_copies = [t for t in copy_tasks if not t["executed"]]
 not_executed_deletes = [t for t in delete_tasks if not t["executed"]]

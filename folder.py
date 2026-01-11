@@ -7,16 +7,26 @@ class FolderManager:
         self.dst_root = dst_root
         self.cache = {}
 
-    def ensure(self, path):
+    def ensure(self, path, parent_id, is_folder=False):
         print(f"Ensuring path: {path}")
-        parts = path.strip("/").split("/")[:-1]
+
+        # Determine if the path is a folder path or a file path
+        norm_path = path.strip("/")
+        if is_folder:
+            # Treat as folder path: use all parts
+            parts = norm_path.split("/") if norm_path else []
+        else:
+            # Treat as file path: use all but last part
+            parts = norm_path.split("/")[:-1] if norm_path else []
+
         parent = self.dst_root
         cur = ""
 
         for p in parts:
             cur += "/" + p
-            if cur in self.cache:
-                parent = self.cache[cur]
+            key = f"{cur}|{parent_id}"
+            if key in self.cache:
+                parent = self.cache[key]
                 continue
 
             print(f"Checking folder {p} in parent {parent}")
@@ -28,27 +38,29 @@ class FolderManager:
                 pageSize=1
             ).execute())
 
+            create_new = False
             if r["files"]:
                 fid = r["files"][0]["id"]
+                if fid in self.cache.values():
+                    # It is another folder with the same name
+                    create_new = True
                 print(f"Found existing folder {fid}")
             else:
-                if config.DRY_RUN:
-                    print(f"[DRY] CREATE FOLDER {cur}")
-                    fid = f"DRY_{cur}"
-                else:
-                    print(f"Creating folder {p}")
-                    fid = retry(lambda: self.drive.files().create(
-                        body={
-                            "name": p,
-                            "mimeType": config.FOLDER_MIME,
-                            "parents": [parent]
-                        },
-                        fields="id",
-                        supportsAllDrives=True
-                    ).execute())["id"]
-                    print(f"Created folder {fid}")
+                create_new = True
 
-            self.cache[cur] = fid
+            if create_new:
+                print(f"Creating folder {p}")
+                fid = retry(lambda: self.drive.files().create(
+                    body={
+                        "name": p,
+                        "mimeType": config.FOLDER_MIME,
+                        "parents": [parent]
+                    },
+                    fields="id",
+                    supportsAllDrives=True
+                ).execute())["id"]
+
+            self.cache[key] = fid
             parent = fid
 
         return parent

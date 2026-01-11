@@ -13,11 +13,19 @@ overrides the default values. The JSON file can contain keys such as:
 
 If the JSON file is missing or malformed the module falls back to sane defaults.
 """
+
 import json
 import os
+import sys
 
-# Optional runtime-config file (JSON)
-_CONFIG_JSON = "configurations.json"
+
+# Determine config file from command-line args if present
+_DEFAULT_CONFIG_JSON = "configurations.json"
+_CONFIG_JSON = _DEFAULT_CONFIG_JSON
+for arg in sys.argv:
+	if arg.startswith("--config="):
+		_CONFIG_JSON = arg.split("=", 1)[1]
+		break
 
 def _load_overrides():
 	path = os.path.join(os.getcwd(), _CONFIG_JSON)
@@ -42,7 +50,6 @@ STATE_FILE = "sync_state.json"
 SNAPSHOT_DIR = "snapshots"
 STATE_DIR = "states"
 FOLDER_MIME = "application/vnd.google-apps.folder"
-_CONFIG_JSON = "configurations.json"
 
 # Apply overrides from JSON if available
 _OVERRIDES = _load_overrides()
@@ -55,9 +62,9 @@ SRC_ROOT = _OVERRIDES.get("SRC_ROOT")
 DST_ROOT = _OVERRIDES.get("DST_ROOT")
 
 def reload_from_file():
-	"""Reload overrides from `configurations.json` at runtime.
+	"""Reload overrides from the current config file at runtime.
 
-	Call this if you expect `configurations.json` to change while the program
+	Call this if you expect the config file to change while the program
 	is running and want to pick up new values.
 	"""
 	global _OVERRIDES, DRY_RUN, MAX_DELETE, RETRY_MAX, SNAPSHOT_DIR, STATE_DIR, SRC_ROOT, DST_ROOT
