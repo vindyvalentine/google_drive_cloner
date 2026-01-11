@@ -1,16 +1,19 @@
+from task_helpers import make_tasks
+from utils import format_age
 
+# Refactored imports
 from auth import get_drive
 import config
-import os
 import logging
 from validate import validate_folder
+from snapshot_manager import ensure_dirs, get_snapshots, handle_snapshot, get_state
 from scanner import map_tree
-from diff import diff
-from state import *
-from folder import FolderManager
-from executor import execute_copy, execute_delete
-from simulate_dryrun import simulate_copy, simulate_delete
+from dryrun import run_dryrun
+from real_executor import run_real_execution
 from copy import deepcopy
+src_affected_roots = set()
+dst_affected_roots = set()
+
 # Setup logging
 logging.basicConfig(level=logging.WARNING, format='%(message)s')
 logger = logging.getLogger(__name__)
@@ -21,128 +24,42 @@ logger = logging.getLogger(__name__)
 drive = get_drive()
 print("✅ Drive API ready")
 
-for d in (config.SNAPSHOT_DIR, config.STATE_DIR):
-    if d and not os.path.exists(d):
-        os.makedirs(d, exist_ok=True)
-
 def _prompt_with_default(prompt, default=None):
     if default and default.strip():
         return default
     return input(f"{prompt}: ").strip()
 
-
+ensure_dirs()
 SRC_ROOT = _prompt_with_default("SRC Folder ID", getattr(config, "SRC_ROOT", None))
 DST_ROOT = _prompt_with_default("DST Folder ID", getattr(config, "DST_ROOT", None))
 
 validate_folder(drive, SRC_ROOT, "SRC")
 validate_folder(drive, DST_ROOT, "DST")
 
-src_snap = load_snapshot_for(SRC_ROOT)
-dst_snap = load_snapshot_for(DST_ROOT)
-
-import time
-
-def format_age(seconds):
-    seconds = int(seconds)
-    h = seconds // 3600
-    m = (seconds % 3600) // 60
-    s = seconds % 60
-    if h > 0:
-        return f"{h}h {m}m {s}s"
-    elif m > 0:
-        return f"{m}m {s}s"
-    else:
-        return f"{s}s"
-
-if src_snap:
-    gen = src_snap.get("generated")
-    age = int(time.time() - gen) if gen else None
-    age_msg = f" (age: {format_age(age)})" if age is not None else ""
-    use = input(f"Cached SRC snapshot found{age_msg}. Use this snapshot? (yes/no): ").strip().lower()
-    if use == "yes":
-        print("⚡ Using cached SRC snapshot")
-        src_map = src_snap["files"]
-    else:
-        print("🔍 Rescanning SRC...")
-        src_map = map_tree(drive, SRC_ROOT, "SRC")
-        src_snap = save_snapshot_for(SRC_ROOT, src_map)
-else:
-    print("🔍 No SRC snapshot found — scanning")
-    src_map = map_tree(drive, SRC_ROOT, "SRC")
-    src_snap = save_snapshot_for(SRC_ROOT, src_map)
-
-if dst_snap:
-    gen = dst_snap.get("generated")
-    age = int(time.time() - gen) if gen else None
-    age_msg = f" (age: {format_age(age)})" if age is not None else ""
-    use = input(f"Cached DST snapshot found{age_msg}. Use this snapshot? (yes/no): ").strip().lower()
-    if use == "yes":
-        print("⚡ Using cached DST snapshot")
-        dst_map = dst_snap["files"]
-    else:
-        print("🔍 Rescanning DST...")
-        dst_map = map_tree(drive, DST_ROOT, "DST")
-        dst_snap = save_snapshot_for(DST_ROOT, dst_map)
-else:
-    print("🔍 No DST snapshot found — scanning")
-    dst_map = map_tree(drive, DST_ROOT, "DST")
-    dst_snap = save_snapshot_for(DST_ROOT, dst_map)
-
+src_snap, dst_snap = get_snapshots(drive, SRC_ROOT, DST_ROOT)
+src_snap, src_map = handle_snapshot(drive, SRC_ROOT, "SRC", src_snap, map_tree)
+dst_snap, dst_map = handle_snapshot(drive, DST_ROOT, "DST", dst_snap, map_tree)
 original_dst_map = deepcopy(dst_map)
-
-state_path = state_path_for_snapshots(src_snap["snapshot_id"], dst_snap["snapshot_id"])
-state = load_state(state_path)
-
-copy_list = []
-delete_list = []
+state, state_path = get_state(src_snap, dst_snap)
 
 # Initialize state with unified task structure if not already present
+from diff import diff
 if not state or "tasks" not in state:
-    # Compute copy and delete tasks
     copy_list, delete_list = diff(src_map, dst_map)
-
     if len(delete_list) > config.MAX_DELETE:
         exit("❌ Delete exceeds safe limit")
-    
     state = {
-        "tasks": [
-            {
-                "type": "copy",
-                "id": f["id"],
-                "path": path,
-                "path_id": f.get("path_id"),
-                "checksum": f.get("md5Checksum") or f.get("md5Folder") or f["id"],
-                "mimeType": f.get("mimeType"),
-                "name": f.get("name"),
-                "executed": False
-            } for f, path in copy_list
-        ] + [
-            {
-                "type": "delete",
-                "id": f["id"],
-                "path": path,
-                "path_id": f.get("path_id"),
-                "checksum": f.get("md5Checksum") or f.get("md5Folder") or f["id"],
-                "mimeType": f.get("mimeType"),
-                "name": f.get("name"),
-                "executed": False
-            } for f, path in delete_list
-        ]
+        "tasks": make_tasks("copy", copy_list) + make_tasks("delete", delete_list)
     }
+    from state import save_state
     save_state(state_path, state)
 
-
 config.DRY_RUN = True
-folder_mgr = FolderManager(drive, DST_ROOT)
 
-# Split tasks for copy and delete
-copy_tasks = [t for t in state["tasks"] if t["type"] == "copy"]
-delete_tasks = [t for t in state["tasks"] if t["type"] == "delete"]
-
+# Collect affected roots
+import os
 src_affected_roots = set()
 dst_affected_roots = set()
-
-# Collect affected paths for selective rescan
 affected_paths = set()
 for task in state["tasks"]:
     path = task["path"]
@@ -156,7 +73,6 @@ for task in state["tasks"]:
             break
         if current:
             affected_paths.add(current)
-
 for path in affected_paths:
     for key, f in src_map.items():
         if key[0] == path and f.get("mimeType") == config.FOLDER_MIME:
@@ -167,91 +83,14 @@ for path in affected_paths:
             dst_affected_roots.add((f["id"], path, key[2]))
             break
 
-new_copy_tasks = deepcopy(copy_tasks)
-new_delete_tasks = deepcopy(delete_tasks)
+# Run dryrun
+state = run_dryrun(src_map, dst_map, state, state_path)
 
-# Loop dry run until simulation matches
-dry_iteration = 0
-while True:
-    dry_iteration += 1
-    print(f"Dry run iteration {dry_iteration}...")
-
-    # --- DRY RUN SIMULATION ---
-    simulate_copy(dst_map, new_copy_tasks)
-    simulate_delete(dst_map, new_delete_tasks)
-
-    new_copy_tasks = []
-    new_delete_tasks = []
-
-    # --- VALIDATE SIMULATED DST == SRC ---
-    # Validate simulated DST == SRC by re-running diff
-    copy_list, delete_list = diff(src_map, dst_map)
-
-    if not copy_list and not delete_list:
-        print("✅ DRY-RUN SIMULATION: DST matches SRC after simulated copy/delete.")
-        break
-    
-    new_copy_tasks = [
-        {
-            "type": "copy",
-            "id": f["id"],
-            "path": path,
-            "path_id": f.get("path_id"),
-            "checksum": f.get("md5Checksum") or f.get("md5Folder") or f["id"],
-            "mimeType": f.get("mimeType"),
-            "name": f.get("name"),
-            "executed": False
-        } for f, path in copy_list
-    ]
-    new_delete_tasks = [
-        {
-            "type": "delete",
-            "id": f["id"],
-            "path": path,
-            "path_id": f.get("path_id"),
-            "checksum": f.get("md5Checksum") or f.get("md5Folder") or f["id"],
-            "mimeType": f.get("mimeType"),
-            "name": f.get("name"),
-            "executed": False
-        } for f, path in delete_list
-    ]
-
-    state["tasks"] += new_copy_tasks + new_delete_tasks
-    save_state(state_path, state)
-
-    # Collect affected paths for selective rescan
-    affected_paths = set()
-    for f, path in copy_list + delete_list:
-        if f["mimeType"] != config.FOLDER_MIME:
-            path = os.path.dirname(path)
-        affected_paths.add(path)
-        current = path
-        while current:
-            current = os.path.dirname(current)
-            if current == "/":
-                break
-            if current:
-                affected_paths.add(current)
-
-    for path in affected_paths:
-        for key, f in src_map.items():
-            if key[0] == path and f.get("mimeType") == config.FOLDER_MIME:
-                src_affected_roots.add((f["id"], path, key[2]))
-                break
-        for key, f in dst_map.items():
-            if key[0] == path and f.get("mimeType") == config.FOLDER_MIME:
-                dst_affected_roots.add((f["id"], path, key[2]))
-                break
-    
-    print("❌ DRY-RUN SIMULATION: DST does NOT match SRC. Rescanning DST...")
-    
-# Update copy_tasks and delete_tasks
+# Print summary
 copy_tasks = [task for task in state["tasks"] if task["type"] == "copy"]
 delete_tasks = [task for task in state["tasks"] if task["type"] == "delete"]
-
 print(f"📄 Final COPY: {len(copy_tasks)}")
 print(f"🗑 Final DELETE: {len(delete_tasks)}")
-# Print final tasks like dry run
 if copy_tasks:
     print("Final COPY tasks:")
     for task in copy_tasks:
@@ -266,13 +105,6 @@ if delete_tasks:
             print(f"[DELETED] {task['path']}")
         else:
             print(f"[DELETE] {task['path']}")
-# Debug details
-for task in copy_tasks[:3]:
-    logger.debug(f"  COPY {task['path']} (id: {task['id']}, checksum: {task['checksum']})")
-for task in delete_tasks[:3]:
-    logger.debug(f"  DELETE {task['path']} (id: {task['id']}, checksum: {task['checksum']})")
-if len(copy_tasks) > 3 or len(delete_tasks) > 3:
-    logger.debug("  ... (showing first 3 each)")
 
 not_executed_copies = [t for t in copy_tasks if not t["executed"]]
 not_executed_deletes = [t for t in delete_tasks if not t["executed"]]
@@ -282,71 +114,6 @@ if not not_executed_copies and not not_executed_deletes:
 
 ans = input("\nApply real changes now? (yes/no): ").strip().lower()
 if ans == "yes":
-    config.DRY_RUN = False
-    iteration = 0
-    while True:
-        iteration += 1
-        print(f"\n--- REAL EXECUTION ITERATION {iteration} ---")
-        folder_mgr = FolderManager(drive, DST_ROOT)
-
-        try:
-            execute_copy(
-                drive,
-                copy_tasks,
-                state,
-                lambda s: save_state(state_path, s),
-                folder_mgr,
-                original_dst_map
-            )
-            execute_delete(drive, delete_tasks, state, lambda s: save_state(state_path, s), original_dst_map)
-        except Exception as e:
-            print(f"❌ Error in iteration {iteration}: {e}")
-            break
-
-        # Rescan after execution to check for remaining tasks
-        print("🔄 Rescanning after execution...")
-
-        src = map_tree(drive, SRC_ROOT, "SRC", selective_roots=src_affected_roots)
-        src_map = src
-        dst = map_tree(drive, DST_ROOT, "DST", selective_roots=dst_affected_roots)
-        dst_map = dst
-
-        # Re-diff
-        copy_list, delete_list = diff(src_map, dst_map)
-
-        # Ignore copy_list
-        copy_list = []
-
-        if not copy_list and not delete_list:
-            print("✅ MIRROR COMPLETE")
-            break
-
-        # Prepare new tasks
-        state["tasks"] = [
-            {
-                "type": "copy",
-                "id": f["id"],
-                "path": path,
-                "path_id": f.get("path_id"),
-                "checksum": f.get("md5Checksum") or f.get("md5Folder") or f["id"],
-                "mimeType": f.get("mimeType"),
-                "name": f.get("name"),
-                "executed": False
-            } for f, path in copy_list
-        ] + [
-            {
-                "type": "delete",
-                "id": f["id"],
-                "path": path,
-                "path_id": f.get("path_id"),
-                "checksum": f.get("md5Checksum") or f.get("md5Folder") or f["id"],
-                "mimeType": f.get("mimeType"),
-                "name": f.get("name"),
-                "executed": False
-            } for f, path in delete_list
-        ]
-        save_state(state_path, state)
-        copy_tasks = [task for task in state["tasks"] if task["type"] == "copy"]
-        delete_tasks = [task for task in state["tasks"] if task["type"] == "delete"]
+    run_real_execution(drive, SRC_ROOT, DST_ROOT, state, state_path, original_dst_map, src_affected_roots, dst_affected_roots)
 else:
     print("❌ Real execution cancelled. Only dry-run was performed.")
