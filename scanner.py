@@ -1,7 +1,9 @@
-from typing import Iterable
+
+from typing import Iterable, Optional
 from retry import retry
 from config import FOLDER_MIME
 from tqdm import tqdm
+from models import MapEntry, MapType
 
 def list_files(drive, folder_id):
     files = []
@@ -24,9 +26,14 @@ def list_files(drive, folder_id):
 
     return files
 
-def map_tree(drive, root_id, label, selective_roots=None):
+def map_tree(
+    drive: any,
+    root_id: str,
+    label: str,
+    selective_roots: Optional[list] = None
+) -> MapType:
     import hashlib
-    tree = {}
+    tree: MapType = {}
     folder_children = {}  # key: (path, id), value: list of child keys
     if isinstance(selective_roots, Iterable):
         if len(selective_roots) > 0:
@@ -58,17 +65,33 @@ def map_tree(drive, root_id, label, selective_roots=None):
             path_id = f"{fid}/{f['id']}"
             if f["mimeType"] == FOLDER_MIME:
                 key = (full, f["id"], path_id)
-                tree[key] = f
+                entry = MapEntry(
+                    id=f["id"],
+                    path=full,
+                    path_id=path_id,
+                    name=f.get("name"),
+                    checksum=f.get("md5Checksum") or f.get("md5Folder") or f["id"],
+                    mimeType=f.get("mimeType"),
+                    md5Checksum=f.get("md5Checksum"),
+                    md5Folder=None,
+                )
+                tree[key] = entry
                 folder_children[folder_key].append(key)
                 stack.append((f["id"], full, fid))
             else:
                 key = (full, f.get("md5Checksum"), path_id)
-                tree[key] = f
+                entry = MapEntry(
+                    id=f["id"],
+                    path=full,
+                    path_id=path_id,
+                    name=f.get("name"),
+                    checksum=f.get("md5Checksum") or f.get("md5Folder") or f["id"],
+                    mimeType=f.get("mimeType"),
+                    md5Checksum=f.get("md5Checksum"),
+                    md5Folder=None,
+                )
+                tree[key] = entry
                 folder_children[folder_key].append(key)
-            f["path"] = key[0]
-            f["path_id"] = key[2]
-            f["checksum"] = f.get("md5Folder") or f.get("md5Checksum") or key[1]
-            f["md5Checksum"] = f.get("md5Checksum")
 
         pbar.update(len(tree) - initial_tree_len)
         initial_tree_len = len(tree)
@@ -81,18 +104,18 @@ def map_tree(drive, root_id, label, selective_roots=None):
         child_hashes = []
         for child_key in sorted(children):
             child = tree.get(child_key)
-            if child and child.get("mimeType") == FOLDER_MIME:
+            if child and child.mimeType == FOLDER_MIME:
                 # Folder: use its md5Folder
                 h = folder_hashes.get(child_key, "")
             else:
                 # File: use its md5Checksum
-                h = child.get("md5Checksum") if child else ""
+                h = child.md5Checksum if child else ""
             child_hashes.append(f"{child_key[0]}|{h}")
         md5 = hashlib.md5(";".join(child_hashes).encode("utf-8")).hexdigest() if child_hashes else None
         folder_hashes[folder_key] = md5
         # Set md5Folder in the folder's dict
         if folder_key in tree:
-            tree[folder_key]["md5Folder"] = md5
+            tree[folder_key].md5Folder = md5
 
     pbar.close()
 

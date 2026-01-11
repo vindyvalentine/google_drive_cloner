@@ -4,44 +4,50 @@ import time
 import re
 import config
 import hashlib
+from typing import Any, Optional, Dict
+from models import State, Snap, MapType
 
-def load_state(path):
+def load_state(path: str) -> Optional[State]:
     if not path:
-        return {}
+        return None
     if os.path.exists(path):
         with open(path) as f:
-            return json.load(f)
-    return {}
+            data = json.load(f)
+            if isinstance(data, dict) and "tasks" in data:
+                from models import Task
+                return State(tasks=[Task(**t) for t in data["tasks"]])
+            return None
+    return None
 
-def save_state(path, state):
+def save_state(path: str, state: State) -> None:
     d = os.path.dirname(path)
     if d and not os.path.exists(d):
         os.makedirs(d, exist_ok=True)
-
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(state, f)
+        json.dump({"tasks": [t.__dict__ for t in state.tasks]}, f)
 
-def load_snapshot(path):
+def load_snapshot(path: str) -> Optional[Snap]:
     if not path:
         return None
     if os.path.exists(path):
         with open(path) as f:
             snap = json.load(f)
             files = snap["files"]
-            tree = {}
+            tree: MapType = {}
+            from models import MapEntry
             for item in files:
                 key = (item["path"], item["checksum"], item["path_id"])
-                tree[key] = {
-                    "id": item["id"],
-                    "path": item.get("path"),
-                    "path_id": item.get("path_id"),
-                    "md5Checksum": item.get("md5Checksum"),
-                    "mimeType": item["mimeType"],
-                    "name": item.get("name"),
-                    "md5Folder": item.get("md5Folder"),
-                }
-            snap["files"] = tree
-            return snap
+                tree[key] = MapEntry(
+                    id=item["id"],
+                    path=item.get("path"),
+                    path_id=item.get("path_id"),
+                    md5Checksum=item.get("md5Checksum"),
+                    mimeType=item["mimeType"],
+                    name=item.get("name"),
+                    md5Folder=item.get("md5Folder"),
+                    checksum=item.get("checksum"),
+                )
+            return Snap(snapshot_id=snap.get("snapshot_id"), files=tree, generated=snap.get("generated"))
     return None
 
 
@@ -60,46 +66,41 @@ def state_path_for_snapshots(src_snapshot_id: str, dst_snapshot_id: str) -> str:
     return os.path.join(config.STATE_DIR, fname)
 
 
-def load_snapshot_for(folder_id: str):
+def load_snapshot_for(folder_id: str) -> Optional[Snap]:
     return load_snapshot(_latest_snapshot_path(folder_id))
 
 
-def save_snapshot_for(folder_id: str, tree):
-    snap = {
+def save_snapshot_for(folder_id: str, tree: MapType) -> Snap:
+    snap_dict = {
         "generated": time.time(),
         "files": [
             {
                 "path": p[0],
                 "path_id": p[2],
-                "checksum": f.get("md5Folder") or f.get("md5Checksum") or p[1],
-                "id": f["id"],
-                "md5Checksum": f.get("md5Checksum"),
-                "mimeType": f["mimeType"],
-                "name": f.get("name"),
-                "md5Folder": f.get("md5Folder"),
+                "checksum": f.md5Folder or f.md5Checksum or p[1],
+                "id": f.id,
+                "md5Checksum": getattr(f, "md5Checksum", None),
+                "mimeType": f.mimeType,
+                "name": f.name,
+                "md5Folder": f.md5Folder,
             } for p, f in tree.items()
         ]
     }
-
-    files_json = json.dumps(snap["files"], sort_keys=True, ensure_ascii=False).encode("utf-8")
+    files_json = json.dumps(snap_dict["files"], sort_keys=True, ensure_ascii=False).encode("utf-8")
     snap_id = hashlib.md5(files_json).hexdigest()
-    snap["snapshot_id"] = snap_id
-
+    snap_dict["snapshot_id"] = snap_id
     if not os.path.exists(config.SNAPSHOT_DIR):
         os.makedirs(config.SNAPSHOT_DIR, exist_ok=True)
-
     ts = int(time.time())
     safe_id = _sanitize_id(folder_id)
     fname = f"snapshot_{safe_id}_{ts}_{snap_id}.json"
     path = os.path.join(config.SNAPSHOT_DIR, fname)
-
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(snap, f, ensure_ascii=False)
+        json.dump(snap_dict, f, ensure_ascii=False)
+    return Snap(snapshot_id=snap_id, files=tree, generated=snap_dict["generated"])
 
-    return snap
 
-
-def _latest_snapshot_path(folder_id: str) -> str:
+def _latest_snapshot_path(folder_id: str) -> Optional[str]:
     safe_id = _sanitize_id(folder_id)
     if not os.path.exists(config.SNAPSHOT_DIR):
         return None

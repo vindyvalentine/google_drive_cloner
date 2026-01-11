@@ -1,13 +1,14 @@
+from typing import Any
 from retry import retry
 import config
 
 class FolderManager:
-    def __init__(self, drive, dst_root):
+    def __init__(self, drive: Any, dst_root: str):
         self.drive = drive
         self.dst_root = dst_root
         self.cache = {}
 
-    def ensure(self, path, parent_id, is_folder=False):
+    def ensure(self, path: str, parent_id: str, is_folder=False):
         # Determine if the path is a folder path or a file path
         norm_path = path.strip("/")
         if is_folder:
@@ -45,7 +46,7 @@ class FolderManager:
                 create_new = True
 
             if create_new:
-                print(f"Creating folder {p}")
+                print(f"Creating folder {cur}")
                 fid = retry(lambda: self.drive.files().create(
                     body={
                         "name": p,

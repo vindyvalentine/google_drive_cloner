@@ -1,3 +1,4 @@
+
 from task_helpers import make_tasks
 import config
 from folder import FolderManager
@@ -5,18 +6,28 @@ from executor import execute_copy, execute_delete
 from scanner import map_tree
 from diff import diff
 from state import save_state
+from models import MapType, State, Task
 
-def run_real_execution(drive, SRC_ROOT, DST_ROOT, state, state_path, original_dst_map, src_affected_roots, dst_affected_roots):
+def run_real_execution(
+    drive: any,
+    SRC_ROOT: str,
+    DST_ROOT: str,
+    state: State,
+    state_path: str,
+    original_dst_map: MapType,
+    src_affected_roots: list,
+    dst_affected_roots: list
+) -> None:
     config.DRY_RUN = False
     iteration = 0
     while True:
         iteration += 1
         print(f"\n--- REAL EXECUTION ITERATION {iteration} ---")
         folder_mgr = FolderManager(drive, DST_ROOT)
-        tasks = state["tasks"]
+        tasks = state.tasks
         try:
             for task in tasks:
-                if task["type"] == "copy":
+                if task.type == "copy":
                     execute_copy(
                         drive,
                         [task],
@@ -25,7 +36,7 @@ def run_real_execution(drive, SRC_ROOT, DST_ROOT, state, state_path, original_ds
                         folder_mgr,
                         original_dst_map
                     )
-                elif task["type"] == "delete":
+                elif task.type == "delete":
                     execute_delete(
                         drive,
                         [task],
@@ -45,5 +56,5 @@ def run_real_execution(drive, SRC_ROOT, DST_ROOT, state, state_path, original_ds
         if not copy_list and not delete_list:
             print("✅ MIRROR COMPLETE")
             break
-        state["tasks"] += make_tasks("copy", copy_list) + make_tasks("delete", delete_list)
+        state.tasks += make_tasks("copy", copy_list) + make_tasks("delete", delete_list)
         save_state(state_path, state)
