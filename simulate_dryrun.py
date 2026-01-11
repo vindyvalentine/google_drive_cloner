@@ -1,17 +1,19 @@
 import hashlib
 from config import FOLDER_MIME
+from uuid import uuid4
 
 def simulate_copy(dst_map, copy_tasks):
     """
     Simulate copy: add/update dst_map with copy_tasks (tuple key, dict value).
     """
     for task in copy_tasks:
-        key = (task["path"], task.get("checksum"), "random")
+        random_parent_id = uuid4().hex
+        key = (task["path"], task.get("checksum"), f"{random_parent_id}/{task['id']}")
         # Simulate file/folder copy (for dry-run, just update map)
         dst_map[key] = {
             "id": task["id"],
             "path": task["path"],
-            "path_id": task["path_id"],
+            "path_id": f"{random_parent_id}/{task['path_id']}",
             "name": task.get("name"),
             "md5Checksum": task.get("checksum") if task["mimeType"] != FOLDER_MIME else None,
             "mimeType": task["mimeType"],
